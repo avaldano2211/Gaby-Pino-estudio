@@ -563,7 +563,8 @@ $('#colorIn').oninput=e=>setColor(e.target.value);
 const updDot=()=>{ const d=$('#sizeDot'), s=Math.max(3,Math.min(60,size)); d.style.width=d.style.height=s+'px'; };
 $('#sizeIn').oninput=e=>{ size=+e.target.value; updDot(); }; updDot();
 $('#opIn').oninput=e=>opacity=e.target.value/100;
-$$('[data-tool]').forEach(b=>b.onclick=()=>{ tool=b.dataset.tool; $$('[data-tool]').forEach(x=>x.classList.toggle('on',x===b)); });
+let lastDrawTool='pincel'; const NODRAW=new Set(['gotero','relleno','borrar','linea','rect','circulo']);
+$$('[data-tool]').forEach(b=>b.onclick=()=>{ tool=b.dataset.tool; if(!NODRAW.has(tool)) lastDrawTool=tool; $$('[data-tool]').forEach(x=>x.classList.toggle('on',x===b)); });
 
 function resizeCanvas(){
   const r=wrap.getBoundingClientRect(); if(!r.width) return;
@@ -622,7 +623,12 @@ cv.addEventListener('pointerdown',e=>{
   if(e.pointerType==='pen') penSeen=true;
   if($('#pencilOnly').checked && penSeen && e.pointerType==='touch') return; // rechaza la palma
   if(drawing) return; e.preventDefault();
-  if(tool==='gotero'){ const q=pt(e), d=ctx.getImageData(Math.round(q.x),Math.round(q.y),1,1).data; setColor('#'+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,'0')).join('')); toast('Color tomado'); return; }
+  if(tool==='gotero'){ const q=pt(e), x0=Math.max(0,Math.round(q.x)-2), y0=Math.max(0,Math.round(q.y)-2);
+    const d=ctx.getImageData(x0,y0,5,5).data; let r=0,g=0,bl=0,n=0; for(let i=0;i<d.length;i+=4){ if(d[i+3]<10) continue; r+=d[i];g+=d[i+1];bl+=d[i+2];n++; }
+    if(!n){ toast('Ahí no hay color'); return; }
+    const hex='#'+[r/n,g/n,bl/n].map(v=>Math.round(v).toString(16).padStart(2,'0')).join(''); setColor(hex);
+    const back=document.querySelector('[data-tool="'+(lastDrawTool||'pincel')+'"]'); if(back) back.click();
+    toast('Color tomado · sigue pintando con '+(back?back.textContent.trim():'el pincel')); return; }
   if(tool==='relleno'){ snapshot(); const q=pt(e); floodFill(Math.round(q.x),Math.round(q.y)); return; }
   cv.setPointerCapture(e.pointerId);
   drawing=true; pid=e.pointerId; snapshot(); styleFor(); eraseFix(); last=pt(e);
@@ -944,6 +950,10 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
+const APP_VER='5';
+async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const j=await r.json();
+  if(j.v && j.v!==APP_VER && sessionStorage.getItem('gp-upd')!==j.v){ sessionStorage.setItem('gp-upd',j.v); toast('Instalando versión nueva…'); setTimeout(()=>location.reload(),700); } }catch(e){} }
+checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
 /* ---------- Inicio ---------- */
 openDB().then(seed).then(()=>{ runIntro(); return render(); }).catch(err=>{ $('#grid').innerHTML='<div class="empty"><b>No se pudo abrir el almacenamiento</b>'+err.message+'</div>'; });
 })();
