@@ -243,12 +243,19 @@ input[type=range]{accent-color:var(--accent)}
 .side{width:190px}
 .busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(18,14,22,.35);color:#fff;font-weight:600;z-index:3}
 .busy.on{display:flex}
+.lupa{margin-left:auto;margin-right:10px;width:48px;height:48px;border-radius:50%;border:0;cursor:pointer;display:grid;place-items:center;color:#1a1218;background:linear-gradient(135deg,#ff8a65,#ffc46b,#f06292);box-shadow:0 6px 20px rgba(255,138,101,.35)}
+.lupa svg{width:24px;height:24px}
+.lupa+.tabs{margin-left:0!important}
+.search{border-color:rgba(255,196,107,.45)!important;height:46px!important;min-width:260px!important}
+.search svg{color:#ffc46b!important;width:22px!important;height:22px!important}
+.search.glow{box-shadow:0 0 0 3px rgba(255,196,107,.6),0 0 30px rgba(255,138,101,.5);transition:box-shadow .3s}
 </style>
 </head>
 <body>
 <div class="app">
   <header>
     <div class="brand">Gaby Pino<small>Estudio de arte</small></div>
+    <button id="lupa" class="lupa" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <nav class="tabs">
       <button data-tab="gallery" class="on">Galería</button>
       <button data-tab="camera">Cámara</button>
@@ -316,6 +323,7 @@ input[type=range]{accent-color:var(--accent)}
           <div class="sep"></div>
           <button class="tool" id="undoBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Deshacer</button>
           <button class="tool" id="redoBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>Rehacer</button>
+          <button class="tool" id="restoreBtn" style="display:none;color:#ffc46b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Original</button>
           <button class="tool" id="clearBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Nuevo</button>
           <button class="tool" id="bgBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Foto</button>
           <input type="file" id="bgIn" accept="image/*" hidden>
@@ -580,9 +588,11 @@ function snapshot(){ undo.push(ctx.getImageData(0,0,cv.width,cv.height)); if(und
 $('#undoBtn').onclick=()=>{ if(!undo.length) return; redo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(undo.pop(),0,0); };
 $('#redoBtn').onclick=()=>{ if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
+$('#restoreBtn').onclick=()=>{ if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
 $('#bgBtn').onclick=()=>$('#bgIn').click();
 $('#bgIn').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) loadBackground(f); };
-async function loadBackground(blob){ resizeCanvas(); const img=new Image(); img.src=URL.createObjectURL(blob); await img.decode(); snapshot();
+let origBlob=null, edFromStudio=false;
+async function loadBackground(blob,keepOrig){ if(!keepOrig) origBlob=blob; $('#restoreBtn').style.display=origBlob?'':'none'; resizeCanvas(); const img=new Image(); img.src=URL.createObjectURL(blob); await img.decode(); snapshot();
   ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
   const k=Math.min(cv.width/img.naturalWidth,cv.height/img.naturalHeight), w=img.naturalWidth*k, h=img.naturalHeight*k;
   ctx.drawImage(img,(cv.width-w)/2,(cv.height-h)/2,w,h); }
@@ -708,7 +718,7 @@ const FX={
   'Voltear ⇋':null, 'Girar lienzo ↻':null
 };
 { const b=document.createElement('button'); b.textContent='📷 Filtros de cámara y ajustes (saturación, brillo…)'; b.style.gridColumn='1/-1'; b.style.background='var(--grad)'; b.style.color='#1a1016'; b.style.fontWeight='600';
-  b.onclick=()=>cv.toBlob(bl=>openEditor(bl),'image/png'); $('#fxg').appendChild(b); }
+  b.onclick=()=>cv.toBlob(bl=>{ edFromStudio=true; openEditor(bl); },'image/png'); $('#fxg').appendChild(b); }
 Object.keys(FX).forEach(name=>{ const b=document.createElement('button'); b.textContent=name; b.onclick=()=>applyStudioFx(name); $('#fxg').appendChild(b); });
 function applyStudioFx(name){
   snapshot(); const busy=$('#busy'); busy.classList.add('on');
@@ -732,6 +742,7 @@ $('#saveBtn').onclick=()=>cv.toBlob(async blob=>{
 const HEART='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.3 3.4 4.5 7.2 4.5c2 0 3.6 1.1 4.8 2.8 1.2-1.7 2.8-2.8 4.8-2.8 3.8 0 6.2 3.8 4.7 7.3C19.5 16.4 12 21 12 21z"/></svg>';
 const norm=t=>(t||'').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } }),{root:null,rootMargin:'60px'});
+$('#lupa').onclick=()=>{ const t=document.querySelector('[data-tab="gallery"]'); if(!t.classList.contains('on')) t.click(); window.scrollTo({top:0,behavior:'smooth'}); const sb=$('.search'); sb.classList.add('glow'); setTimeout(()=>sb.classList.remove('glow'),1600); setTimeout(()=>$('#q').focus(),250); };
 let qT; $('#q').oninput=e=>{ clearTimeout(qT); qT=setTimeout(()=>{ query=e.target.value.trim(); render(); },200); };
 function hero(list){
   const pool=list.filter(o=>o.cat==='cuadro'&&o.title); const o=pool[Math.floor(Math.random()*pool.length)]||list[0];
@@ -929,13 +940,13 @@ $('#edReset').onclick=()=>{ Object.assign(ed,{rot:0,flip:false,crop:0,v:defaults
 ['pointerup','pointercancel','pointerleave'].forEach(t=>edC.addEventListener(t,()=>{ if(ed.hold){ ed.hold=false; schedule(); } }));
 window.addEventListener('resize',()=>{ if($('#editor').classList.contains('on')) schedule(); });
 function finalBlob(){ return new Promise(r=>applyFx(geometry(2400),ed.v).toBlob(r,'image/jpeg',0.92)); }
-$('#edCancel').onclick=closeEditor;
+$('#edCancel').onclick=()=>{ edFromStudio=false; closeEditor(); };
 $('#edSave').onclick=async()=>{ const b=$('#edSave'); b.disabled=true; b.textContent='Guardando…';
   const blob=await finalBlob(); const title=prompt('Nombre de la foto:','Foto '+new Date().toLocaleDateString('es'));
   b.disabled=false; b.textContent='Guardar'; if(title===null) return;
   await putObra({id:uid(),blob,title,cat:'otro',col:'Fotos',tech:'Fotografía'+(ed.filter!=='Original'?' · '+ed.filter:''),notes:'',date:Date.now()});
   $('#editor').classList.remove('on'); toast('Guardada en la galería'); render(); showTab('gallery'); };
-$('#edPaint').onclick=async()=>{ const blob=await finalBlob(); $('#editor').classList.remove('on'); showTab('studio'); loadBackground(blob); };
+$('#edPaint').onclick=async()=>{ const blob=await finalBlob(); $('#editor').classList.remove('on'); showTab('studio'); loadBackground(blob,edFromStudio); edFromStudio=false; };
 $('#detEdit').onclick=async()=>{ $('#detModal').classList.remove('on'); openEditor(await blobOf(current)); };
 
 /* ---------- Obras iniciales (cargadas desde el sitio) ---------- */
@@ -950,7 +961,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
-const APP_VER='5';
+const APP_VER='7';
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const j=await r.json();
   if(j.v && j.v!==APP_VER && sessionStorage.getItem('gp-upd')!==j.v){ sessionStorage.setItem('gp-upd',j.v); toast('Instalando versión nueva…'); setTimeout(()=>location.reload(),700); } }catch(e){} }
 checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
