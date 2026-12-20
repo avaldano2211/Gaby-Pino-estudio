@@ -250,6 +250,9 @@ input[type=range]{accent-color:var(--accent)}
 .search svg{color:#ffc46b!important;width:22px!important;height:22px!important}
 .search.glow{box-shadow:0 0 0 3px rgba(255,196,107,.6),0 0 30px rgba(255,138,101,.5);transition:box-shadow .3s}
 #fxg button.on{background:linear-gradient(135deg,#ff8a65,#ffc46b)!important;color:#1a1218!important;font-weight:700}
+.saveTop{width:100%;height:48px;border:0;border-radius:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;font-size:16px;color:#1a1218;background:linear-gradient(135deg,#ff8a65,#ffc46b,#f06292);box-shadow:0 6px 18px rgba(255,138,101,.35);margin-bottom:8px}
+.saveTop svg{width:22px;height:22px}
+.origTop{width:100%;height:38px;border:1px solid rgba(255,196,107,.5);border-radius:12px;background:transparent;color:#ffc46b;font-weight:700;cursor:pointer;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -333,6 +336,8 @@ input[type=range]{accent-color:var(--accent)}
         </div>
         <div class="canvasWrap" id="wrap"><canvas id="paint"></canvas><div class="busy" id="busy">Aplicando efecto…</div></div>
         <div class="side">
+          <button id="saveTop" class="saveTop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>Guardar</button>
+          <button id="origTop" class="origTop" style="display:none">↺ Volver al original</button>
           <h4>Color</h4>
           <div class="swatches" id="swatches"></div>
           <input type="color" id="colorIn" value="#2b2420">
@@ -590,10 +595,11 @@ $('#undoBtn').onclick=()=>{ fxClear(); if(!undo.length) return; redo.push(ctx.ge
 $('#redoBtn').onclick=()=>{ fxClear(); if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
 $('#restoreBtn').onclick=()=>{ fxClear(); if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
+$('#saveTop').onclick=()=>$('#saveBtn').click(); $('#origTop').onclick=()=>$('#restoreBtn').click();
 $('#bgBtn').onclick=()=>$('#bgIn').click();
 $('#bgIn').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) loadBackground(f); };
 let origBlob=null, edFromStudio=false;
-async function loadBackground(blob,keepOrig){ if(typeof fxClear==='function') fxClear(); if(!keepOrig) origBlob=blob; $('#restoreBtn').style.display=origBlob?'':'none'; resizeCanvas(); const img=new Image(); img.src=URL.createObjectURL(blob); await img.decode(); snapshot();
+async function loadBackground(blob,keepOrig){ if(typeof fxClear==='function') fxClear(); if(!keepOrig) origBlob=blob; $('#restoreBtn').style.display=origBlob?'':'none'; $('#origTop').style.display=origBlob?'':'none'; resizeCanvas(); const img=new Image(); img.src=URL.createObjectURL(blob); await img.decode(); snapshot();
   ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
   const k=Math.min(cv.width/img.naturalWidth,cv.height/img.naturalHeight), w=img.naturalWidth*k, h=img.naturalHeight*k;
   ctx.drawImage(img,(cv.width-w)/2,(cv.height-h)/2,w,h); }
@@ -968,7 +974,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
-const APP_VER='8';
+const APP_VER='9';
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const j=await r.json();
   if(j.v && j.v!==APP_VER && sessionStorage.getItem('gp-upd')!==j.v){ sessionStorage.setItem('gp-upd',j.v); toast('Instalando versión nueva…'); setTimeout(()=>location.reload(),700); } }catch(e){} }
 checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
