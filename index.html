@@ -274,7 +274,7 @@ input[type=range]{accent-color:var(--accent)}
 <div id="printArea"><img id="printImg" alt=""><p id="printCap"></p></div>
 <div class="app">
   <header>
-    <div class="brand">Gaby Pino<small>Estudio de arte <span id="verTag" style="opacity:.5;letter-spacing:0">· v14</span></small></div>
+    <div class="brand">Gaby Pino<small>Estudio de arte <span id="verTag" style="opacity:.5;letter-spacing:0">· v15</span></small></div>
     <button id="lupa" class="lupa" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <nav class="tabs">
       <button data-tab="gallery" class="on">Galería</button>
@@ -735,7 +735,57 @@ function boxBlur(src,W,H,r){ // un canal Float32
     for(let y=0;y<H;y++){ o[y*W+x]=s/k; s+=t[Math.min(H-1,y+r+1)*W+x]-t[Math.max(0,y-r)*W+x]; } }
   return o; }
 function grayOf(d,N){ const g=new Float32Array(N); for(let i=0;i<N;i++){ const j=i*4; g[i]=0.299*d[j]+0.587*d[j+1]+0.114*d[j+2]; } return g; }
+/* ---------- Estilo Gaby: colores, pincelada y textura sacados de sus cuadros ---------- */
+const GABY_PAL=[[124,166,118],[152,185,139],[104,137,95],[75,111,81],[65,97,58],[77,148,128],[121,180,126],[181,201,156],
+  [79,147,188],[38,95,143],[125,184,215],[173,208,214],[198,225,229],[41,71,90],
+  [232,199,103],[219,184,49],[211,176,52],[226,198,168],[206,161,140],[194,101,69],[151,62,49],[175,99,84],
+  [218,201,137],[179,178,100],[40,36,32],[88,56,44],[112,86,62],[215,215,209],[240,236,228]];
+function gabyStyle(d,W,H){
+  const N=W*H, Y=new Float32Array(N), Cb=new Float32Array(N), Cr=new Float32Array(N), keep=new Uint8Array(N);
+  for(let i=0,j=0;i<N;i++,j+=4) if(d[j]>=250&&d[j+1]>=250&&d[j+2]>=250) keep[i]=1;
+  let mY=0,mB=0,mR=0;
+  for(let i=0,j=0;i<N;i++,j+=4){ const r=d[j],g=d[j+1],b=d[j+2];
+    Y[i]=0.299*r+0.587*g+0.114*b; Cb[i]=128-0.168736*r-0.331264*g+0.5*b; Cr[i]=128+0.5*r-0.418688*g-0.081312*b;
+    mY+=Y[i]; mB+=Cb[i]; mR+=Cr[i]; }
+  mY/=N; mB/=N; mR/=N; let sY=0,sB=0,sR=0;
+  for(let i=0;i<N;i++){ sY+=(Y[i]-mY)**2; sB+=(Cb[i]-mB)**2; sR+=(Cr[i]-mR)**2; }
+  sY=Math.sqrt(sY/N)||1; sB=Math.sqrt(sB/N)||1; sR=Math.sqrt(sR/N)||1;
+  // 1) colores: lleva el ambiente de la imagen hacia el de sus cuadros (luminosos, verdes y cálidos, más vivos)
+  const tY=134, tB=118, tR=129, kY=Math.min(1.25,Math.max(0.85,50/sY)), kB=Math.max(1.15,Math.min(1.7,21/sB)), kR=Math.max(1.15,Math.min(1.7,20/sR));
+  for(let i=0;i<N;i++){
+    Y[i]=(Y[i]-mY)*kY+(mY*0.5+tY*0.5);
+    Cb[i]=(Cb[i]-mB)*kB+(mB*0.75+tB*0.25);
+    Cr[i]=(Cr[i]-mR)*kR+(mR*0.75+tR*0.25); }
+  // 2) pincelada: filtro Kuwahara (zonas de color planas con bordes nítidos, como óleo/acrílico)
+  const r=Math.max(3,Math.round(Math.min(W,H)/260)), W1=W+1;
+  const SA=(src)=>{ const S=new Float64Array(W1*(H+1)); for(let y=0;y<H;y++){ let row=0; for(let x=0;x<W;x++){ row+=src[y*W+x]; S[(y+1)*W1+x+1]=S[y*W1+x+1]+row; } } return S; };
+  const Y2=new Float32Array(N); for(let i=0;i<N;i++) Y2[i]=Y[i]*Y[i];
+  const SY=SA(Y), SY2=SA(Y2), SB=SA(Cb), SR=SA(Cr);
+  const box=(S,x0,y0,x1,y1)=>S[(y1+1)*W1+x1+1]-S[y0*W1+x1+1]-S[(y1+1)*W1+x0]+S[y0*W1+x0];
+  const oY=new Float32Array(N), oB=new Float32Array(N), oR=new Float32Array(N);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    let best=1e18,bY=0,bB=0,bR=0;
+    for(let q=0;q<4;q++){
+      const x0=Math.max(0,q&1?x:x-r), x1=Math.min(W-1,q&1?x+r:x), y0=Math.max(0,q&2?y:y-r), y1=Math.min(H-1,q&2?y+r:y);
+      const n=(x1-x0+1)*(y1-y0+1), m=box(SY,x0,y0,x1,y1)/n, v=box(SY2,x0,y0,x1,y1)/n-m*m;
+      if(v<best){ best=v; bY=m; bB=box(SB,x0,y0,x1,y1)/n; bR=box(SR,x0,y0,x1,y1)/n; } }
+    const i=y*W+x; oY[i]=bY; oB[i]=bB; oR[i]=bR; }
+  // 3) paleta de Gaby + 4) textura de tela y trazos
+  let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const streak=new Float32Array(N); { const len=Math.max(6,r*3);
+    for(let s=0;s<N/(len*3);s++){ const x=rnd()*W|0, y=rnd()*H|0, a=(rnd()-0.5)*14, ang=0.6+rnd()*0.5;
+      const dx=Math.cos(ang), dy=Math.sin(ang); for(let t=0;t<len;t++){ const xx=x+dx*t|0, yy=y+dy*t|0; if(xx<W&&yy<H) streak[yy*W+xx]+=a; } } }
+  for(let i=0,j=0;i<N;i++,j+=4){
+    const x=i%W, y=(i/W)|0, yy=oY[i]+streak[i]+((x+y)%4<2?2.5:-2.5)+((x-y+4096)%5<2?2:-1);
+    const cb=oB[i]-128, cr=oR[i]-128;
+    let R=yy+1.402*cr, G=yy-0.344136*cb-0.714136*cr, B=yy+1.772*cb;
+    let bi=0,bd=1e9; for(let k=0;k<GABY_PAL.length;k++){ const p=GABY_PAL[k], e=(p[0]-R)**2+(p[1]-G)**2+(p[2]-B)**2; if(e<bd){bd=e;bi=k;} }
+    const p=GABY_PAL[bi], w=0.28; R=R*(1-w)+p[0]*w; G=G*(1-w)+p[1]*w; B=B*(1-w)+p[2]*w;
+    if(keep[i]) continue; d[j]=R; d[j+1]=G; d[j+2]=B; }
+}
+
 const FX={
+  'Estilo Gaby ✨':(d,W,H)=>gabyStyle(d,W,H),
   'Blanco y negro':(d,W,H)=>{ for(let i=0;i<d.length;i+=4){ const g=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]; d[i]=d[i+1]=d[i+2]=g; } },
   'Sepia':(d)=>{ for(let i=0;i<d.length;i+=4){ const r=d[i],g=d[i+1],b=d[i+2]; d[i]=r*.393+g*.769+b*.189; d[i+1]=r*.349+g*.686+b*.168; d[i+2]=r*.272+g*.534+b*.131; } },
   'Dibujo a lápiz':(d,W,H)=>{ const N=W*H, g=grayOf(d,N), inv=new Float32Array(N); for(let i=0;i<N;i++) inv[i]=255-g[i];
@@ -1021,7 +1071,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js');
-const APP_VER='14';
+const APP_VER='15';
 /* ---------- Modo sin internet: guarda todas las fotos de las obras en el iPad ---------- */
 async function prepOffline(){
   if(!('caches' in window)) return;
