@@ -256,6 +256,8 @@ input[type=range]{accent-color:var(--accent)}
 .offPill{font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(255,196,107,.12);color:#ffc46b;border:1px solid rgba(255,196,107,.35);white-space:nowrap}
 .offPill.ok{background:rgba(120,200,140,.14);color:#8fd6a2;border-color:rgba(120,200,140,.4)}
 .offPill.hide{display:none}
+.colorView{width:100%;height:46px;border:0;border-radius:14px;cursor:pointer;font-weight:800;font-size:15px;color:#fff;margin-bottom:8px;background:linear-gradient(90deg,#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#8e24aa);text-shadow:0 1px 2px rgba(0,0,0,.5);animation:cvPulse 2s ease-in-out infinite}
+@keyframes cvPulse{50%{transform:scale(1.03)}}
 </style>
 </head>
 <body>
@@ -340,6 +342,7 @@ input[type=range]{accent-color:var(--accent)}
         <div class="canvasWrap" id="wrap"><canvas id="paint"></canvas><div class="busy" id="busy">Aplicando efecto…</div></div>
         <div class="side">
           <button id="saveTop" class="saveTop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>Guardar</button>
+          <button id="colorView" class="colorView" style="display:none">🎨 Visualizar en color</button>
           <button id="origTop" class="origTop" style="display:none">↺ Volver al original</button>
           <h4>Color</h4>
           <div class="swatches" id="swatches"></div>
@@ -598,6 +601,7 @@ $('#undoBtn').onclick=()=>{ if(!undo.length) return; redo.push(ctx.getImageData(
 $('#redoBtn').onclick=()=>{ if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
 $('#restoreBtn').onclick=()=>{ fxClear(); if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
+$('#colorView').onclick=()=>{ if(!fxOn) return; const b=[...$$('#fxg button')].find(x=>x.textContent===fxOn); toggleFx(fxOn,b); };
 $('#saveTop').onclick=()=>$('#saveBtn').click(); $('#origTop').onclick=()=>$('#restoreBtn').click();
 $('#bgBtn').onclick=()=>$('#bgIn').click();
 $('#bgIn').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) loadBackground(f); };
@@ -712,10 +716,10 @@ const FX={
       const gx=g[i-W+1]+2*g[i+1]+g[i+W+1]-g[i-W-1]-2*g[i-1]-g[i+W-1], gy=g[i+W-1]+2*g[i+W]+g[i+W+1]-g[i-W-1]-2*g[i-W]-g[i-W+1];
       o[i]=Math.hypot(gx,gy)>70?0:255; }
     for(let i=0;i<N;i++){ const j=i*4; d[j]=d[j+1]=d[j+2]=o[i]; } },
-  'Notan 2 valores':(d,W,H)=>{ const N=W*H, g=boxBlur(grayOf(d,N),W,H,Math.round(2*dpr)); let m=0; for(let i=0;i<N;i++) m+=g[i]; m/=N;
-    for(let i=0;i<N;i++){ const v=g[i]>m?255:20; const j=i*4; d[j]=d[j+1]=d[j+2]=v; } },
-  'Notan 3 valores':(d,W,H)=>{ const N=W*H, g=boxBlur(grayOf(d,N),W,H,Math.round(2*dpr)); const h=Array.from(g).sort((a,b)=>a-b), t1=h[Math.floor(N/3)], t2=h[Math.floor(2*N/3)];
-    for(let i=0;i<N;i++){ const v=g[i]<t1?25:g[i]<t2?140:250; const j=i*4; d[j]=d[j+1]=d[j+2]=v; } },
+  'Notan 2 valores':(d,W,H)=>{ const N=W*H, g=boxBlur(grayOf(d,N),W,H,Math.round(2*dpr)); const vals=notanVals(g,N); let m=0; for(let i=0;i<vals.length;i++) m+=vals[i]; m/=vals.length||1;
+    for(let i=0;i<N;i++){ const v=g[i]>m?255:0; const j=i*4; d[j]=d[j+1]=d[j+2]=v; } },
+  'Notan 3 valores':(d,W,H)=>{ const N=W*H, g=boxBlur(grayOf(d,N),W,H,Math.round(2*dpr)); const h=notanVals(g,N).sort((a,b)=>a-b), L=h.length||1, t1=h[Math.floor(L/3)], t2=h[Math.floor(2*L/3)];
+    for(let i=0;i<N;i++){ const v=g[i]<=t1?0:g[i]<=t2?128:255; const j=i*4; d[j]=d[j+1]=d[j+2]=v; } },
   'Menos saturación':(d)=>{ for(let i=0;i<d.length;i+=4){ const L=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]; for(let c=0;c<3;c++) d[i+c]=L+(d[i+c]-L)*0.6; } },
   'Calco (aclarar)':(d)=>{ for(let i=0;i<d.length;i+=4){ d[i]=d[i]*.35+165.75; d[i+1]=d[i+1]*.35+165.75; d[i+2]=d[i+2]*.35+165.75; } },
   'Invertir':(d)=>{ for(let i=0;i<d.length;i+=4){ d[i]=255-d[i]; d[i+1]=255-d[i+1]; d[i+2]=255-d[i+2]; } },
@@ -732,18 +736,20 @@ const FX={
 Object.keys(FX).forEach(name=>{ const b=document.createElement('button'); b.textContent=name; b.onclick=()=>toggleFx(name,b); $('#fxg').appendChild(b); });
 let fxBase=null, fxOn=null, fxResult=null;
 const GEOM=new Set(['Voltear ⇋','Girar lienzo ↻']);
-function fxClear(){ fxBase=null; fxOn=null; fxResult=null; $$('#fxg button').forEach(x=>x.classList.remove('on')); }
+function fxClear(){ fxBase=null; fxOn=null; fxResult=null; $$('#fxg button').forEach(x=>x.classList.remove('on')); fxUI(); }
 /* Mezcla lo que pintaste sobre el efecto (Notan, B&N…) con la imagen a color */
 function fxMerged(){ const cur=ctx.getImageData(0,0,cv.width,cv.height);
   if(!fxResult||fxResult.width!==cur.width||fxResult.height!==cur.height) return cur;
   const out=new ImageData(new Uint8ClampedArray(fxBase.data),cur.width,cur.height), c=cur.data, r=fxResult.data, o=out.data; let n=0;
   for(let i=0;i<c.length;i+=4){ if(c[i]!==r[i]||c[i+1]!==r[i+1]||c[i+2]!==r[i+2]){ o[i]=c[i];o[i+1]=c[i+1];o[i+2]=c[i+2];o[i+3]=c[i+3]; n++; } }
   out._edits=n; return out; }
+function notanVals(g,N){ const a=[]; for(let i=0;i<N;i++){ if(g[i]<252) a.push(g[i]); } return a.length>N*0.05?a:Array.from(g); }
+function fxUI(){ $('#colorView').style.display=fxOn&&!GEOM.has(fxOn)?'':'none'; }
 function toggleFx(name,b){
   if(GEOM.has(name)){ if(fxOn){ const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); } applyStudioFx(name); return; }
   if(fxOn===name){ snapshot(); const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); toast(m._edits?'De vuelta a color, con tus cambios':'De vuelta a color'); return; }
   snapshot(); fxBase=fxOn?fxMerged():ctx.getImageData(0,0,cv.width,cv.height); ctx.putImageData(fxBase,0,0);
-  applyStudioFx(name,true,()=>{ fxResult=ctx.getImageData(0,0,cv.width,cv.height); }); fxOn=name; $$('#fxg button').forEach(x=>x.classList.toggle('on',x===b)); }
+  applyStudioFx(name,true,()=>{ fxResult=ctx.getImageData(0,0,cv.width,cv.height); }); fxOn=name; $$('#fxg button').forEach(x=>x.classList.toggle('on',x===b)); fxUI(); }
 function applyStudioFx(name,noSnap,done){
   if(!noSnap) snapshot(); const busy=$('#busy'); busy.classList.add('on');
   setTimeout(()=>{ try{
@@ -985,7 +991,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js');
-const APP_VER='11';
+const APP_VER='12';
 /* ---------- Modo sin internet: guarda todas las fotos de las obras en el iPad ---------- */
 async function prepOffline(){
   if(!('caches' in window)) return;
