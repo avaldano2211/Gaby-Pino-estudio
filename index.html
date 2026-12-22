@@ -253,6 +253,9 @@ input[type=range]{accent-color:var(--accent)}
 .saveTop{width:100%;height:48px;border:0;border-radius:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;font-size:16px;color:#1a1218;background:linear-gradient(135deg,#ff8a65,#ffc46b,#f06292);box-shadow:0 6px 18px rgba(255,138,101,.35);margin-bottom:8px}
 .saveTop svg{width:22px;height:22px}
 .origTop{width:100%;height:38px;border:1px solid rgba(255,196,107,.5);border-radius:12px;background:transparent;color:#ffc46b;font-weight:700;cursor:pointer;margin-bottom:10px}
+.offPill{font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(255,196,107,.12);color:#ffc46b;border:1px solid rgba(255,196,107,.35);white-space:nowrap}
+.offPill.ok{background:rgba(120,200,140,.14);color:#8fd6a2;border-color:rgba(120,200,140,.4)}
+.offPill.hide{display:none}
 </style>
 </head>
 <body>
@@ -280,7 +283,7 @@ input[type=range]{accent-color:var(--accent)}
         <select id="colSel" class="chip" style="display:none"></select>
         <span class="spacer"></span>
         <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Buscar obra…" autocomplete="off"></label>
-        <span id="count" style="color:var(--muted);font-size:13px"></span>
+        <span id="count" style="color:var(--muted);font-size:13px"></span><span id="offPill" class="offPill hide"></span>
         <button class="btn ghost" id="showBtn">▶ Presentación</button>
         <button class="btn ghost" id="menuBtn">Copia de seguridad</button>
         <button class="btn" id="addBtn">+ Subir fotos</button>
@@ -981,13 +984,33 @@ async function seed(){
     localStorage.setItem('gp-seed','1');
   }catch(e){ console.warn('seed',e); }
 }
-if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
-const APP_VER='10';
+if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js');
+const APP_VER='11';
+/* ---------- Modo sin internet: guarda todas las fotos de las obras en el iPad ---------- */
+async function prepOffline(){
+  if(!('caches' in window)) return;
+  try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
+  let list; try{ list=await (await fetch('obras/obras.json')).json(); }catch(e){ return; }
+  const urls=[]; list.forEach(x=>{ urls.push('obras/thumb/'+x.file+'.jpg'); urls.push('obras/full/'+x.file+'.jpg'); });
+  const c=await caches.open('gp-obras-1'); const pend=[];
+  for(const u of urls){ if(!(await c.match(u))) pend.push(u); }
+  const pill=$('#offPill');
+  if(!pend.length){ localStorage.setItem('gp-offline','1'); pill.textContent='✓ Funciona sin internet'; pill.className='offPill ok'; setTimeout(()=>pill.classList.add('hide'),4000); return; }
+  if(!navigator.onLine){ pill.textContent='Sin internet · faltan '+pend.length+' fotos por guardar'; pill.className='offPill'; return; }
+  let done=0; const total=pend.length;
+  const show=()=>{ pill.textContent='Guardando para usar sin internet… '+Math.round(done/total*100)+'%'; pill.className='offPill'; };
+  show();
+  async function worker(){ while(pend.length){ const u=pend.shift(); try{ const r=await fetch(u); if(r.ok) await c.put(u,r); }catch(e){} done++; if(done%5===0) show(); } }
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  const left=[]; for(const u of urls){ if(!(await c.match(u))) left.push(u); }
+  if(left.length){ pill.textContent='Faltan '+left.length+' fotos · se completará la próxima vez con internet'; }
+  else { localStorage.setItem('gp-offline','1'); pill.textContent='✓ Lista para usar sin internet'; pill.className='offPill ok'; setTimeout(()=>pill.classList.add('hide'),5000); }
+}
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const j=await r.json();
   if(j.v && j.v!==APP_VER && sessionStorage.getItem('gp-upd')!==j.v){ sessionStorage.setItem('gp-upd',j.v); toast('Instalando versión nueva…'); setTimeout(()=>location.reload(),700); } }catch(e){} }
-checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
+if(navigator.onLine) checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
 /* ---------- Inicio ---------- */
-openDB().then(seed).then(()=>{ runIntro(); return render(); }).catch(err=>{ $('#grid').innerHTML='<div class="empty"><b>No se pudo abrir el almacenamiento</b>'+err.message+'</div>'; });
+openDB().then(seed).then(()=>{ runIntro(); setTimeout(prepOffline,4000); return render(); }).catch(err=>{ $('#grid').innerHTML='<div class="empty"><b>No se pudo abrir el almacenamiento</b>'+err.message+'</div>'; });
 })();
 </script>
 </body>
