@@ -274,7 +274,7 @@ input[type=range]{accent-color:var(--accent)}
 <div id="printArea"><img id="printImg" alt=""><p id="printCap"></p></div>
 <div class="app">
   <header>
-    <div class="brand">Gaby Pino<small>Estudio de arte <span id="verTag" style="opacity:.5;letter-spacing:0">· v13</span></small></div>
+    <div class="brand">Gaby Pino<small>Estudio de arte <span id="verTag" style="opacity:.5;letter-spacing:0">· v14</span></small></div>
     <button id="lupa" class="lupa" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <nav class="tabs">
       <button data-tab="gallery" class="on">Galería</button>
@@ -556,7 +556,7 @@ $('#upSave').onclick=async()=>{ const btn=$('#upSave'); btn.disabled=true; btn.t
   btn.disabled=false; btn.textContent='Guardar'; };
 
 let current=null;
-function openDetail(o){ current=o; $('#detImg').src=imgOf(o,true); $('#detFav').textContent=o.fav?'♥ Favorita':'♡ Favorita'; showPalette(o);
+function openDetail(o){ current=o; if(!o._pb) blobOf(o).then(b=>{ o._pb=b; }).catch(()=>{}); $('#detImg').src=imgOf(o,true); $('#detFav').textContent=o.fav?'♥ Favorita':'♡ Favorita'; showPalette(o);
   $('#detTitle').value=o.title||''; $('#detCat').value=o.cat; $('#detTech').value=o.tech||''; $('#detCol').value=o.col||''; $('#detYear').value=o.year||''; $('#detNotes').value=o.notes||'';
   $('#detDate').textContent=o.src?'':'Agregada el '+new Date(o.date).toLocaleDateString('es',{day:'numeric',month:'long',year:'numeric'});
   openModal('#detModal'); }
@@ -614,11 +614,23 @@ $('#undoBtn').onclick=()=>{ if(!undo.length) return; redo.push(ctx.getImageData(
 $('#redoBtn').onclick=()=>{ if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
 $('#restoreBtn').onclick=()=>{ fxClear(); if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
-async function printImage(src,cap){ const im=$('#printImg'); im.src=src; $('#printCap').textContent=cap||'';
+/* En iPad/iPhone la app instalada no puede abrir la impresión directa: se usa la hoja de Compartir, que trae "Imprimir" */
+const IS_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function dataURLtoBlob(u){ const [h,b64]=u.split(','), bin=atob(b64), a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return new Blob([a],{type:h.slice(5,h.indexOf(';'))}); }
+function printImage(blob,cap,name){
+  if(IS_IOS && navigator.share){
+    const f=new File([blob],(name||'obra').replace(/[\\/:*?"<>|]/g,'')+'.jpg',{type:blob.type||'image/jpeg'});
+    const data={files:[f]};
+    if(!navigator.canShare||navigator.canShare(data)){
+      toast('Elige "Imprimir" en el menú que aparece');
+      navigator.share(data).catch(e=>{ if(e&&e.name!=='AbortError') printDirect(blob,cap); });
+      return; } }
+  printDirect(blob,cap); }
+async function printDirect(blob,cap){ const im=$('#printImg'); im.src=URL.createObjectURL(blob); $('#printCap').textContent=cap||'';
   try{ await im.decode(); }catch(e){}
   setTimeout(()=>{ try{ window.print(); }catch(e){ toast('No se pudo abrir la impresión. Usa Compartir → Imprimir'); } },150); }
-$('#printTop').onclick=()=>{ printImage(cv.toDataURL('image/jpeg',0.95),'Gaby Pino'); };
-$('#detPrint').onclick=async()=>{ const bl=await blobOf(current); printImage(URL.createObjectURL(bl),(current.title||'')+' · Gaby Pino'+(current.year?' · '+current.year:'')); };
+$('#printTop').onclick=()=>{ printImage(dataURLtoBlob(cv.toDataURL('image/jpeg',0.95)),'Gaby Pino','Gaby Pino - dibujo'); };
+$('#detPrint').onclick=async()=>{ const o=current, bl=o._pb||await blobOf(o); printImage(bl,(o.title||'')+' · Gaby Pino'+(o.year?' · '+o.year:''),o.title||'obra'); };
 $('#colorView').onclick=()=>{ if(!fxOn){ toast('Ya lo estás viendo en color. Usa Notan u otro efecto y luego toca aquí para volver a color'); return; } const b=[...$$('#fxg button')].find(x=>x.textContent===fxOn); toggleFx(fxOn,b); };
 $('#saveTop').onclick=()=>$('#saveBtn').click(); $('#origTop').onclick=()=>$('#restoreBtn').click();
 $('#bgBtn').onclick=()=>$('#bgIn').click();
@@ -1009,7 +1021,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js');
-const APP_VER='13';
+const APP_VER='14';
 /* ---------- Modo sin internet: guarda todas las fotos de las obras en el iPad ---------- */
 async function prepOffline(){
   if(!('caches' in window)) return;
