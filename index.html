@@ -591,8 +591,8 @@ function resizeCanvas(){
 window.addEventListener('resize',()=>{ if($('#studio').classList.contains('on')) resizeCanvas(); });
 
 function snapshot(){ undo.push(ctx.getImageData(0,0,cv.width,cv.height)); if(undo.length>25) undo.shift(); redo.length=0; }
-$('#undoBtn').onclick=()=>{ fxClear(); if(!undo.length) return; redo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(undo.pop(),0,0); };
-$('#redoBtn').onclick=()=>{ fxClear(); if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
+$('#undoBtn').onclick=()=>{ if(!undo.length) return; redo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(undo.pop(),0,0); };
+$('#redoBtn').onclick=()=>{ if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
 $('#restoreBtn').onclick=()=>{ fxClear(); if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
 $('#saveTop').onclick=()=>$('#saveBtn').click(); $('#origTop').onclick=()=>$('#restoreBtn').click();
@@ -636,7 +636,7 @@ function seg(a,b){ const d=Math.hypot(b.x-a.x,b.y-a.y);
     return; }
   ctx.lineWidth=(a.w+b.w)/2; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); }
 
-cv.addEventListener('pointerdown',e=>{ if(fxOn) fxClear();
+cv.addEventListener('pointerdown',e=>{
   if(e.pointerType==='pen') penSeen=true;
   if($('#pencilOnly').checked && penSeen && e.pointerType==='touch') return; // rechaza la palma
   if(drawing) return; e.preventDefault();
@@ -727,13 +727,21 @@ const FX={
 { const b=document.createElement('button'); b.textContent='📷 Filtros de cámara y ajustes (saturación, brillo…)'; b.style.gridColumn='1/-1'; b.style.background='var(--grad)'; b.style.color='#1a1016'; b.style.fontWeight='600';
   b.onclick=()=>cv.toBlob(bl=>{ edFromStudio=true; openEditor(bl); },'image/png'); $('#fxg').appendChild(b); }
 Object.keys(FX).forEach(name=>{ const b=document.createElement('button'); b.textContent=name; b.onclick=()=>toggleFx(name,b); $('#fxg').appendChild(b); });
-let fxBase=null, fxOn=null;
-function fxClear(){ fxBase=null; fxOn=null; $$('#fxg button').forEach(x=>x.classList.remove('on')); }
+let fxBase=null, fxOn=null, fxResult=null;
+const GEOM=new Set(['Voltear ⇋','Girar lienzo ↻']);
+function fxClear(){ fxBase=null; fxOn=null; fxResult=null; $$('#fxg button').forEach(x=>x.classList.remove('on')); }
+/* Mezcla lo que pintaste sobre el efecto (Notan, B&N…) con la imagen a color */
+function fxMerged(){ const cur=ctx.getImageData(0,0,cv.width,cv.height);
+  if(!fxResult||fxResult.width!==cur.width||fxResult.height!==cur.height) return cur;
+  const out=new ImageData(new Uint8ClampedArray(fxBase.data),cur.width,cur.height), c=cur.data, r=fxResult.data, o=out.data; let n=0;
+  for(let i=0;i<c.length;i+=4){ if(c[i]!==r[i]||c[i+1]!==r[i+1]||c[i+2]!==r[i+2]){ o[i]=c[i];o[i+1]=c[i+1];o[i+2]=c[i+2];o[i+3]=c[i+3]; n++; } }
+  out._edits=n; return out; }
 function toggleFx(name,b){
-  if(fxOn===name){ ctx.putImageData(fxBase,0,0); fxClear(); toast('Volvió como estaba'); return; }
-  if(fxOn){ ctx.putImageData(fxBase,0,0); } else { snapshot(); fxBase=ctx.getImageData(0,0,cv.width,cv.height); }
-  applyStudioFx(name,true); fxOn=name; $$('#fxg button').forEach(x=>x.classList.toggle('on',x===b)); }
-function applyStudioFx(name,noSnap){
+  if(GEOM.has(name)){ if(fxOn){ const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); } applyStudioFx(name); return; }
+  if(fxOn===name){ snapshot(); const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); toast(m._edits?'De vuelta a color, con tus cambios':'De vuelta a color'); return; }
+  snapshot(); fxBase=fxOn?fxMerged():ctx.getImageData(0,0,cv.width,cv.height); ctx.putImageData(fxBase,0,0);
+  applyStudioFx(name,true,()=>{ fxResult=ctx.getImageData(0,0,cv.width,cv.height); }); fxOn=name; $$('#fxg button').forEach(x=>x.classList.toggle('on',x===b)); }
+function applyStudioFx(name,noSnap,done){
   if(!noSnap) snapshot(); const busy=$('#busy'); busy.classList.add('on');
   setTimeout(()=>{ try{
     if(name==='Voltear ⇋'){ const t=document.createElement('canvas'); t.width=cv.width; t.height=cv.height; t.getContext('2d').drawImage(cv,0,0);
@@ -742,7 +750,7 @@ function applyStudioFx(name,noSnap){
       tx.translate(t.width,0); tx.rotate(Math.PI/2); tx.drawImage(cv,0,0); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
       const k=Math.min(cv.width/t.width,cv.height/t.height); ctx.drawImage(t,(cv.width-t.width*k)/2,(cv.height-t.height*k)/2,t.width*k,t.height*k); }
     else { const id=ctx.getImageData(0,0,cv.width,cv.height); FX[name](id.data,cv.width,cv.height); ctx.putImageData(id,0,0); }
-    toast(name+' ✓'); }finally{ busy.classList.remove('on'); } },30);
+    toast(GEOM.has(name)?name+' ✓':name+' ✓ · toca de nuevo para volver a color'); if(done) done(); }finally{ busy.classList.remove('on'); } },30);
 }
 
 $('#saveBtn').onclick=()=>cv.toBlob(async blob=>{
@@ -974,7 +982,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js');
-const APP_VER='9';
+const APP_VER='10';
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const j=await r.json();
   if(j.v && j.v!==APP_VER && sessionStorage.getItem('gp-upd')!==j.v){ sessionStorage.setItem('gp-upd',j.v); toast('Instalando versión nueva…'); setTimeout(()=>location.reload(),700); } }catch(e){} }
 checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); });
