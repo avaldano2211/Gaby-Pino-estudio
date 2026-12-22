@@ -256,14 +256,25 @@ input[type=range]{accent-color:var(--accent)}
 .offPill{font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(255,196,107,.12);color:#ffc46b;border:1px solid rgba(255,196,107,.35);white-space:nowrap}
 .offPill.ok{background:rgba(120,200,140,.14);color:#8fd6a2;border-color:rgba(120,200,140,.4)}
 .offPill.hide{display:none}
-.colorView{width:100%;height:46px;border:0;border-radius:14px;cursor:pointer;font-weight:800;font-size:15px;color:#fff;margin-bottom:8px;background:linear-gradient(90deg,#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#8e24aa);text-shadow:0 1px 2px rgba(0,0,0,.5);animation:cvPulse 2s ease-in-out infinite}
+.colorView{width:100%;height:46px;border:0;border-radius:14px;cursor:pointer;font-weight:800;font-size:15px;color:#fff;margin-bottom:8px;background:linear-gradient(90deg,#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#8e24aa);text-shadow:0 1px 2px rgba(0,0,0,.5);opacity:.55}
+.colorView.live{opacity:1;animation:cvPulse 2s ease-in-out infinite}
 @keyframes cvPulse{50%{transform:scale(1.03)}}
+#printArea{display:none}
+@media print{
+  @page{margin:12mm}
+  body>*:not(#printArea){display:none!important}
+  body{background:#fff!important}
+  #printArea{display:flex!important;flex-direction:column;align-items:center;justify-content:center;width:100%;height:96vh;color:#000;font-family:Georgia,serif}
+  #printArea img{max-width:100%;max-height:88vh;object-fit:contain}
+  #printArea p{margin:10px 0 0;font-size:13pt}
+}
 </style>
 </head>
 <body>
+<div id="printArea"><img id="printImg" alt=""><p id="printCap"></p></div>
 <div class="app">
   <header>
-    <div class="brand">Gaby Pino<small>Estudio de arte</small></div>
+    <div class="brand">Gaby Pino<small>Estudio de arte <span id="verTag" style="opacity:.5;letter-spacing:0">· v13</span></small></div>
     <button id="lupa" class="lupa" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <nav class="tabs">
       <button data-tab="gallery" class="on">Galería</button>
@@ -342,7 +353,8 @@ input[type=range]{accent-color:var(--accent)}
         <div class="canvasWrap" id="wrap"><canvas id="paint"></canvas><div class="busy" id="busy">Aplicando efecto…</div></div>
         <div class="side">
           <button id="saveTop" class="saveTop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>Guardar</button>
-          <button id="colorView" class="colorView" style="display:none">🎨 Visualizar en color</button>
+          <button id="colorView" class="colorView">🎨 Visualizar en color</button>
+          <button id="printTop" class="origTop">🖨 Imprimir</button>
           <button id="origTop" class="origTop" style="display:none">↺ Volver al original</button>
           <h4>Color</h4>
           <div class="swatches" id="swatches"></div>
@@ -396,6 +408,7 @@ input[type=range]{accent-color:var(--accent)}
         <button class="btn danger" id="detDel">Eliminar</button>
         <button class="btn ghost" id="detFav">♡ Favorita</button>
         <button class="btn ghost" id="detShare">Compartir</button>
+        <button class="btn ghost" id="detPrint">🖨 Imprimir</button>
         <button class="btn ghost" id="detEdit">Retocar</button>
         <button class="btn ghost" id="detPaint">Pintar encima</button>
         <span class="spacer"></span>
@@ -601,7 +614,12 @@ $('#undoBtn').onclick=()=>{ if(!undo.length) return; redo.push(ctx.getImageData(
 $('#redoBtn').onclick=()=>{ if(!redo.length) return; undo.push(ctx.getImageData(0,0,cv.width,cv.height)); ctx.putImageData(redo.pop(),0,0); };
 $('#clearBtn').onclick=()=>{ if(!confirm('¿Empezar un lienzo nuevo? Lo que no guardaste se perderá.')) return; snapshot(); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); };
 $('#restoreBtn').onclick=()=>{ fxClear(); if(origBlob){ loadBackground(origBlob,true); toast('Volvió al original (puedes deshacer)'); } };
-$('#colorView').onclick=()=>{ if(!fxOn) return; const b=[...$$('#fxg button')].find(x=>x.textContent===fxOn); toggleFx(fxOn,b); };
+async function printImage(src,cap){ const im=$('#printImg'); im.src=src; $('#printCap').textContent=cap||'';
+  try{ await im.decode(); }catch(e){}
+  setTimeout(()=>{ try{ window.print(); }catch(e){ toast('No se pudo abrir la impresión. Usa Compartir → Imprimir'); } },150); }
+$('#printTop').onclick=()=>{ printImage(cv.toDataURL('image/jpeg',0.95),'Gaby Pino'); };
+$('#detPrint').onclick=async()=>{ const bl=await blobOf(current); printImage(URL.createObjectURL(bl),(current.title||'')+' · Gaby Pino'+(current.year?' · '+current.year:'')); };
+$('#colorView').onclick=()=>{ if(!fxOn){ toast('Ya lo estás viendo en color. Usa Notan u otro efecto y luego toca aquí para volver a color'); return; } const b=[...$$('#fxg button')].find(x=>x.textContent===fxOn); toggleFx(fxOn,b); };
 $('#saveTop').onclick=()=>$('#saveBtn').click(); $('#origTop').onclick=()=>$('#restoreBtn').click();
 $('#bgBtn').onclick=()=>$('#bgIn').click();
 $('#bgIn').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) loadBackground(f); };
@@ -744,7 +762,7 @@ function fxMerged(){ const cur=ctx.getImageData(0,0,cv.width,cv.height);
   for(let i=0;i<c.length;i+=4){ if(c[i]!==r[i]||c[i+1]!==r[i+1]||c[i+2]!==r[i+2]){ o[i]=c[i];o[i+1]=c[i+1];o[i+2]=c[i+2];o[i+3]=c[i+3]; n++; } }
   out._edits=n; return out; }
 function notanVals(g,N){ const a=[]; for(let i=0;i<N;i++){ if(g[i]<252) a.push(g[i]); } return a.length>N*0.05?a:Array.from(g); }
-function fxUI(){ $('#colorView').style.display=fxOn&&!GEOM.has(fxOn)?'':'none'; }
+function fxUI(){ $('#colorView').classList.toggle('live',!!(fxOn&&!GEOM.has(fxOn))); }
 function toggleFx(name,b){
   if(GEOM.has(name)){ if(fxOn){ const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); } applyStudioFx(name); return; }
   if(fxOn===name){ snapshot(); const m=fxMerged(); ctx.putImageData(m,0,0); fxClear(); toast(m._edits?'De vuelta a color, con tus cambios':'De vuelta a color'); return; }
@@ -991,7 +1009,7 @@ async function seed(){
   }catch(e){ console.warn('seed',e); }
 }
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js');
-const APP_VER='12';
+const APP_VER='13';
 /* ---------- Modo sin internet: guarda todas las fotos de las obras en el iPad ---------- */
 async function prepOffline(){
   if(!('caches' in window)) return;
